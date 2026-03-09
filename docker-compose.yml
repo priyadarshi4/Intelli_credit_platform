@@ -1,0 +1,213 @@
+version: "3.9"
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  Intelli-Credit Platform — Full Stack Docker Compose
+#  Run: docker compose up --build
+# ═══════════════════════════════════════════════════════════════════════════════
+
+services:
+
+  # ── Infrastructure ────────────────────────────────────────────────────────────
+
+  mongodb:
+    image: mongo:7.0
+    container_name: ic_mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: icuser
+      MONGO_INITDB_ROOT_PASSWORD: icpassword
+      MONGO_INITDB_DATABASE:      intellicredit
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  neo4j:
+    image: neo4j:5.15-community
+    container_name: ic_neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/neo4jpassword
+      NEO4J_PLUGINS: '["graph-data-science"]'
+      NEO4J_dbms_memory_heap_initial__size: 512m
+      NEO4J_dbms_memory_heap_max__size: 1G
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:7474 || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  redis:
+    image: redis:7-alpine
+    container_name: ic_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: ic_chroma
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+
+  # ── ML Microservices ──────────────────────────────────────────────────────────
+
+  document_ai:
+    build:
+      context: ./ml_services/document_ai
+    container_name: ic_document_ai
+    restart: unless-stopped
+    ports:
+      - "8010:8010"
+    volumes:
+      - uploads:/app/uploads
+    environment:
+      PORT: 8010
+      UPLOAD_DIR: /app/uploads
+
+  research_agent:
+    build:
+      context: ./ml_services/research_agent
+    container_name: ic_research_agent
+    restart: unless-stopped
+    ports:
+      - "8011:8011"
+    environment:
+      PORT:              8011
+      CHROMA_HOST:       chromadb
+      CHROMA_PORT:       8000
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+    depends_on:
+      - chromadb
+
+  credit_model:
+    build:
+      context: ./ml_services/credit_model
+    container_name: ic_credit_model
+    restart: unless-stopped
+    ports:
+      - "8012:8012"
+    environment:
+      PORT: 8012
+    volumes:
+      - model_artifacts:/app/models
+
+  timeline_engine:
+    build:
+      context: ./ml_services/timeline_engine
+    container_name: ic_timeline_engine
+    restart: unless-stopped
+    ports:
+      - "8013:8013"
+    environment:
+      PORT: 8013
+
+  graph_engine:
+    build:
+      context: ./ml_services/graph_engine
+    container_name: ic_graph_engine
+    restart: unless-stopped
+    ports:
+      - "8014:8014"
+    environment:
+      PORT:           8014
+      NEO4J_URI:      bolt://neo4j:7687
+      NEO4J_USER:     neo4j
+      NEO4J_PASSWORD: neo4jpassword
+    depends_on:
+      - neo4j
+
+  cam_generator:
+    build:
+      context: ./ml_services/cam_generator
+    container_name: ic_cam_generator
+    restart: unless-stopped
+    ports:
+      - "8015:8015"
+    environment:
+      PORT:       8015
+      UPLOAD_DIR: /uploads
+    volumes:
+      - uploads:/uploads
+
+  # ── Backend API ───────────────────────────────────────────────────────────────
+
+  backend:
+    build:
+      context:    ./backend
+      dockerfile: Dockerfile
+    container_name: ic_backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    env_file: .env
+    environment:
+      PORT:               3001
+      NODE_ENV:           production
+      ANTHROPIC_API_KEY:  ${ANTHROPIC_API_KEY}
+      MONGO_URI:          mongodb://icuser:icpassword@mongodb:27017/intellicredit?authSource=admin
+      NEO4J_URI:          bolt://neo4j:7687
+      NEO4J_USER:         neo4j
+      NEO4J_PASSWORD:     neo4jpassword
+      REDIS_URL:          redis://redis:6379
+      DOCUMENT_AI_URL:    http://document_ai:8010
+      RESEARCH_AGENT_URL: http://research_agent:8011
+      CREDIT_MODEL_URL:   http://credit_model:8012
+      TIMELINE_URL:       http://timeline_engine:8013
+      GRAPH_ENGINE_URL:   http://graph_engine:8014
+      CAM_GENERATOR_URL:  http://cam_generator:8015
+      UPLOAD_DIR:         /app/uploads
+      FRONTEND_URL:       "*"
+      JWT_SECRET:         ic_jwt_secret_change_in_prod
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── Frontend ──────────────────────────────────────────────────────────────────
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: ic_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
+  neo4j_data:
+  redis_data:
+  chroma_data:
+  model_artifacts:
+  uploads:
+
+networks:
+  default:
+    name: intellicredit_network

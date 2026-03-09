@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #020810;
+  --bg-secondary: #050d1a;
+  --bg-card: #0a1628;
+  --border: #1e293b;
+  --border-blue: #1e3a5f;
+  --text-primary: #e2e8f0;
+  --text-muted: #64748b;
+  --accent-blue: #3b82f6;
+  --accent-sky: #38bdf8;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg-primary); color: var(--text-primary); font-family: 'Crimson Text', Georgia, serif; min-height: 100vh; }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--bg-primary); }
+::-webkit-scrollbar-thumb { background: var(--border-blue); border-radius: 2px; }
+
+@keyframes fadeUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+@keyframes pulse { 0%,100%{opacity:0.4;transform:scale(0.8)} 50%{opacity:1;transform:scale(1.1)} }
+@keyframes shimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.fade-up { animation: fadeUp 0.4s ease; }
+.pulse-dot { animation: pulse 1.2s ease-in-out infinite; }
+.spin { animation: spin 1s linear infinite; }
